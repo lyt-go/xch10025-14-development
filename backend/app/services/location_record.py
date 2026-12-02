@@ -12,7 +12,10 @@ from app.store import store
 class LocationRecordService(BaseModuleService):
     MODULE = "location_record"
     ENTITY = "位置数据"
-    LIST_FIELDS = ["设备编号", "经纬度", "海拔高度", "移动速度", "温度读数", "记录时间", "数据来源", "备注说明"]
+    LIST_FIELDS = [
+        "设备编号", "经纬度", "海拔高度", "点位", "移动速度", "温度读数",
+        "记录时间", "数据来源", "审核状态", "本次绘制", "备注说明",
+    ]
     REQUIRED_FIELDS = ["设备编号", "经纬度", "海拔高度"]
     STATUS_ORDER = ["已接收", "已清洗", "已标注", "异常数据"]
     ACTION_RULES = {"清洗数据": "已清洗", "标注异常": "已标注", "重采样数据": "异常数据"}
@@ -70,6 +73,11 @@ class LocationRecordService(BaseModuleService):
         rows = store.rows(self.MODULE)
         entry = {"id": max((int(row.get("id", 0)) for row in rows), default=0) + 1}
         entry.update({field: values.get(field) for field in self.LIST_FIELDS})
+        # 补点复核相关字段默认置空，避免新登记的普通定位被误当成“未参与复核”。
+        defaults = {"点位": "", "补传组": "", "审核状态": "未提交复核", "本次绘制": "未参与"}
+        for field, default in defaults.items():
+            if not str(entry.get(field) or "").strip():
+                entry[field] = default
         entry["status"] = self.STATUS_ORDER[0]
         entry["pending"] = True
         entry["abnormal"] = False

@@ -7,7 +7,11 @@ import os
 from pathlib import Path
 import sqlite3
 
-from app.seed import SEED_ROWS
+from app.seed import SEED_ROWS, WORKFLOW_RECORDS
+
+# 工作流记录与业务模块共用一张表，才能在一次绘制确认里同时改位置记录和绘制单；
+# 但它们不属于任何业务模块列表，统一在模块名白名单里排除。
+WORKBENCH_MODULES = tuple(name for name in SEED_ROWS if name not in WORKFLOW_RECORDS)
 
 
 class Store:
@@ -32,16 +36,30 @@ class Store:
 
     @contextmanager
     def edit(self, module):
+        with self.edit_many([module]) as records:
+            yield records[module]
+
+    @contextmanager
+    def edit_many(self, modules):
+        """Open one write transaction over several modules.
+
+        The route-drawing workflow has to update a location record (credential
+        usage) and a migration route (draw session) together.  A single
+        ``BEGIN IMMEDIATE`` keeps that update atomic; records touched inside the
+        block are also visible to :meth:`rows` without leaving the transaction.
+        """
+        modules = list(dict.fromkeys(modules))
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            records = self.read(db, module)
-            token = self.active.set((db, module, records))
+            records = {module: self.read(db, module) for module in modules}
+            token = self.active.set((db, records))
             try:
-                yield
-                db.execute(
-                    "UPDATE modules SET records=? WHERE name=?",
-                    (json.dumps(records, ensure_ascii=False), module),
-                )
+                yield records
+                for module, module_records in records.items():
+                    db.execute(
+                        "UPDATE modules SET records=? WHERE name=?",
+                        (json.dumps(module_records, ensure_ascii=False), module),
+                    )
             finally:
                 self.active.reset(token)
 
@@ -53,13 +71,18 @@ class Store:
         return json.loads(row[0]) if row else []
 
     def module_names(self):
-        return sorted(SEED_ROWS)
+        return list(WORKBENCH_MODULES)
+
+    def workflow_names(self):
+        return list(WORKFLOW_RECORDS)
 
     def rows(self, module):
         active = self.active.get()
         if active:
-            db, current, records = active
-            return records if module == current else self.read(db, module)
+            db, records = active
+            if module in records:
+                return records[module]
+            return self.read(db, module)
         with closing(self.connect()) as db:
             return self.read(db, module)
 
@@ -69,10 +92,8 @@ class Store:
     def overview(self):
         with closing(self.connect()) as db:
             modules = []
-            for key, encoded in db.execute(
-                "SELECT name, records FROM modules ORDER BY name"
-            ):
-                rows = json.loads(encoded)
+            for key in WORKBENCH_MODULES:
+                rows = self.read(db, key)
                 modules.append(
                     dict(
                         name=key,

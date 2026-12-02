@@ -35,6 +35,11 @@
       </article>
     </div>
 
+    <LocationReviewPanel
+      v-if="meta.key === 'location_record'"
+      :actor="currentRole || globalRole"
+    />
+
     <p class="status-legend">
       <span v-for="item in statusSummary" :key="item.status" class="legend-item" :class="{ 'legend-active': item.count > 0 }">
         {{ item.status }}：{{ item.count }}
@@ -94,6 +99,14 @@
             >
               {{ action }}
             </button>
+            <RouterLink
+              v-if="meta.key === 'migration_track'"
+              class="link"
+              :to="`/migration_track/${row.id}`"
+              :data-testid="`detail-${row.id}`"
+            >
+              路线详情
+            </RouterLink>
           </td>
         </tr>
         <tr v-if="!rows.length">
@@ -152,16 +165,22 @@
 </template>
 
 <script setup lang="ts">
-import { availableRoles, useWorkbench } from '@/composables/useWorkbench'
+import { RouterLink } from 'vue-router'
 
-const props = defineProps<{ moduleKey: string }>()
+import { availableRoles, useWorkbench } from '@/composables/useWorkbench'
+import LocationReviewPanel from '@/components/LocationReviewPanel.vue'
+
+const props = defineProps<{ moduleKey: string; currentRole?: string }>()
 const {
   meta, rows, total, errorMessage, filters, filterFields, showCreate, creating,
   createValues, createWarnings, expandedRow, currentRole, canCreate, crossRefs,
   stats, statusSummary, getRowRefs, toggleRowRefs, getAvailableActions,
   isWarnAction, isActionDisabled, onFieldChange, resetFilters, exportRows,
-  openCreate, submitCreate, runAction,
+  openCreate, submitCreate, runAction, reload,
 } = useWorkbench(() => props.moduleKey)
+
+// 页面顶部的角色选择是本地筛选；未选择时沿用 App 侧边栏的全局角色。
+const globalRole = props.currentRole || '张凤龙'
 </script>
 
 <style scoped>
